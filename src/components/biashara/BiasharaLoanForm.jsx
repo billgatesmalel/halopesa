@@ -16,7 +16,8 @@ import {
   TrendingUp,
   AlertCircle
 } from 'lucide-react';
-import { getStoredLoanRules } from '../../utils/loanRules';
+import { getStoredLoanRules, fetchLoanRulesFromApi } from '../../utils/loanRules';
+import { apiRequest } from '../../utils/apiClient';
 
 // ─── Telegram Bot Notification ─────────────────────────────────────────────────
 const TG_BOT_TOKEN = import.meta.env.VITE_TELEGRAM_BOT_TOKEN || '';
@@ -60,7 +61,13 @@ export function BiasharaLoanForm({
   onBack,
   onLoanSuccess
 }) {
-  const [loanRules] = useState(getStoredLoanRules());
+  const [loanRules, setLoanRules] = useState(getStoredLoanRules());
+
+  useEffect(() => {
+    fetchLoanRulesFromApi().then((latest) => {
+      if (latest) setLoanRules(latest);
+    });
+  }, []);
 
   // Current Step: 1 | 2 | 3 | 4
   const [currentStep, setCurrentStep] = useState(1);
@@ -245,15 +252,21 @@ export function BiasharaLoanForm({
         disbursedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
 
-      // Save application into localStorage for Super Admin Panel
+      // Save application into localStorage for Super Admin Panel fallback
       try {
         const stored = JSON.parse(localStorage.getItem('biashara_applications') || '[]');
         stored.unshift(loanInfo);
         localStorage.setItem('biashara_applications', JSON.stringify(stored));
       } catch (err) {}
 
-      // Fire Telegram notification (non-blocking)
-      sendTelegramNotification(loanInfo);
+      // Persist to Render backend (which also dispatches Telegram notification)
+      apiRequest('/api/loans', {
+        method: 'POST',
+        body: JSON.stringify(loanInfo),
+      }).catch(() => {
+        // Fallback to client-side Telegram notification if backend is unreachable
+        sendTelegramNotification(loanInfo);
+      });
 
       setApprovedLoanData(loanInfo);
       setSubmissionState('approved');

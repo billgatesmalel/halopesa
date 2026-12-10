@@ -22,6 +22,7 @@ import { SavingsModal } from './components/SavingsModal';
 import { HaloPesaLogo } from './components/BrandLogo';
 import { TanzaniaFlag, UKFlag } from './components/Flags';
 import { ArrowLeft } from 'lucide-react';
+import { apiUrl } from './utils/apiClient';
 
 export default function App() {
   const [lang, setLang] = useState('en'); // 'en' | 'sw'
@@ -135,9 +136,9 @@ export default function App() {
     };
   }, []);
 
-  // Load balance and transactions from Neon DB API if available
+  // Load balance and transactions from Render / Neon DB API if available
   useEffect(() => {
-    fetch('/api/balance')
+    fetch(apiUrl('/api/balance'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.balance !== undefined) {
@@ -146,7 +147,7 @@ export default function App() {
       })
       .catch(() => {});
 
-    fetch('/api/transactions')
+    fetch(apiUrl('/api/transactions'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.transactions && Array.isArray(data.transactions) && data.transactions.length > 0) {
@@ -195,7 +196,7 @@ export default function App() {
     setTransactions((prev) => [newTx, ...prev]);
 
     try {
-      await fetch('/api/transactions', {
+      await fetch(apiUrl('/api/transactions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newTx),

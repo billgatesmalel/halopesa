@@ -1,5 +1,6 @@
 // Biashara Loans Salary Brackets & Eligibility Configuration
-// Can be customized dynamically by the Super Admin in the Super Admin Portal
+// Synced with Render Backend (/api/rules) with localStorage fallback
+import { apiRequest } from './apiClient';
 
 export const DEFAULT_LOAN_RULES = {
   interestRateMonthly: 5, // 5% flat per month
@@ -79,5 +80,30 @@ export function saveStoredLoanRules(rules) {
     localStorage.setItem('biashara_loan_rules', JSON.stringify(rules));
   } catch (err) {
     // LocalStorage write failed
+  }
+}
+
+export async function fetchLoanRulesFromApi() {
+  try {
+    const data = await apiRequest('/api/rules');
+    if (data?.rules && Array.isArray(data.rules.salaryBrackets)) {
+      saveStoredLoanRules(data.rules);
+      return data.rules;
+    }
+  } catch {
+    // Backend unavailable — fall back to localStorage
+  }
+  return getStoredLoanRules();
+}
+
+export async function saveLoanRulesToApi(rules) {
+  saveStoredLoanRules(rules);
+  try {
+    await apiRequest('/api/rules', {
+      method: 'PUT',
+      body: JSON.stringify(rules),
+    });
+  } catch {
+    // LocalStorage already updated
   }
 }

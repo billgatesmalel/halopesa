@@ -1,6 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { BiasharaLogo } from '../BiasharaLogo';
-import { getStoredLoanRules, saveStoredLoanRules, DEFAULT_LOAN_RULES } from '../../../utils/loanRules';
+import {
+  getStoredLoanRules,
+  fetchLoanRulesFromApi,
+  saveLoanRulesToApi,
+  DEFAULT_LOAN_RULES
+} from '../../../utils/loanRules';
+import { apiRequest } from '../../../utils/apiClient';
 import {
   Menu,
   X,
@@ -125,23 +131,40 @@ function AdminLoginView({ onLoginSuccess, onBackToSite }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    setTimeout(() => {
-      if (
-        email.trim().toLowerCase() === ADMIN_EMAIL.trim().toLowerCase() &&
-        password === ADMIN_PASSWORD
-      ) {
+    try {
+      const data = await apiRequest('/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      if (data?.authenticated) {
         sessionStorage.setItem('biashara_admin_session', 'true');
-        onLoginSuccess(email.trim());
-      } else {
+        onLoginSuccess(data.email || email.trim());
+        return;
+      }
+    } catch (err) {
+      // If server returned 401, show error directly; if network error, fall back to .env check
+      if (err.message === 'Invalid email or password.') {
         setError('Invalid email or password.');
         setLoading(false);
+        return;
       }
-    }, 450);
+    }
+
+    if (
+      email.trim().toLowerCase() === ADMIN_EMAIL.trim().toLowerCase() &&
+      password === ADMIN_PASSWORD
+    ) {
+      sessionStorage.setItem('biashara_admin_session', 'true');
+      onLoginSuccess(email.trim());
+    } else {
+      setError('Invalid email or password.');
+      setLoading(false);
+    }
   };
 
   return (
@@ -653,15 +676,21 @@ function LoanRulesTab() {
   const [rules, setRules] = useState(() => getStoredLoanRules());
   const [toast, setToast] = useState('');
 
-  const handleSave = () => {
-    saveStoredLoanRules(rules);
+  useEffect(() => {
+    fetchLoanRulesFromApi().then((latest) => {
+      if (latest) setRules(latest);
+    });
+  }, []);
+
+  const handleSave = async () => {
+    await saveLoanRulesToApi(rules);
     setToast('Eligibility brackets and loan settings saved.');
     setTimeout(() => setToast(''), 3500);
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     setRules(DEFAULT_LOAN_RULES);
-    saveStoredLoanRules(DEFAULT_LOAN_RULES);
+    await saveLoanRulesToApi(DEFAULT_LOAN_RULES);
     setToast('Settings reset to defaults.');
     setTimeout(() => setToast(''), 3500);
   };
@@ -844,6 +873,23 @@ export function SuperAdminPanel({ onBackToSite }) {
     return MOCK_APPLICANTS;
   });
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    apiRequest('/api/loans')
+      .then((data) => {
+        if (Array.isArray(data?.loans) && data.loans.length > 0) {
+          setApplicants((prev) => {
+            const apiIds = new Set(data.loans.map((l) => l.loanId));
+            const localOnly = prev.filter((p) => !apiIds.has(p.loanId));
+            return [...data.loans, ...localOnly];
+          });
+        }
+      })
+      .catch(() => {
+        // Keep localStorage / mock applicants when backend is unreachable
+      });
+  }, [isAuthenticated]);
+
   const handleLogin = (email) => {
     setAdminEmail(email);
     setIsAuthenticated(true);
@@ -864,6 +910,11 @@ export function SuperAdminPanel({ onBackToSite }) {
       } catch {}
       return updated;
     });
+
+    apiRequest(`/api/loans/${encodeURIComponent(loanId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: newStatus }),
+    }).catch(() => {});
   };
 
   if (!isAuthenticated) {
